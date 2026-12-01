@@ -2,7 +2,7 @@ import User from "../models/user/user.model.js";
 import Notification from "../models/notifications/notification.model.js";
 import { getIO, onlineUsers } from "../config/sockets.js";
 import { createNotification } from "./notification.helper.js";
-import { isBlockedEitherWay } from "../utils/blockHelper.js";
+import { isBlockedEitherWay, emitListPerViewer } from "../utils/blockHelper.js";
 
 // ─────────────────────────────────────────────
 // TOGGLE PRIVATE ACCOUNT
@@ -103,6 +103,30 @@ export const sendFollowRequest = async (req, res) => {
       targetUser.followers.push(currentUserId);
 
       await Promise.all([currentUser.save(), targetUser.save()]);
+
+      // ← live updates (follower counts, "Follow Back", open lists)
+      try {
+        const io = getIO();
+        const payload = { fromUserId: currentUserId, toUserId: targetUserId };
+        const targetRooms = [`user:${targetUserId}`, onlineUsers.get(targetUserId)].filter(Boolean);
+        io.to(targetRooms).emit("userFollowed", payload);
+        io.to(targetRooms).emit("newFollower", payload);
+
+        const [updatedTarget, updatedCurrent] = await Promise.all([
+          User.findById(targetUserId).select("followers").populate("followers", "_id username profilePic"),
+          User.findById(currentUserId).select("following").populate("following", "_id username profilePic"),
+        ]);
+        await emitListPerViewer(io, `user:${targetUserId}`, "followersList", "followers", {
+          userId: targetUserId,
+          followers: updatedTarget.followers,
+        });
+        await emitListPerViewer(io, `user:${currentUserId}`, "followingList", "following", {
+          userId: currentUserId,
+          following: updatedCurrent.following,
+        });
+      } catch (e) {
+        console.log("Socket emit error:", e.message);
+      }
 
       // ← notify: started following you
       await createNotification({
@@ -290,7 +314,7 @@ try {
   const updatedCurrent = await User.findById(currentUserId)
     .select("followers")
     .populate("followers", "_id username profilePic");
-  io.to(`user:${currentUserId}`).emit("followersList", {
+  await emitListPerViewer(io, `user:${currentUserId}`, "followersList", "followers", {
     userId: currentUserId,
     followers: updatedCurrent.followers,
   });
@@ -298,7 +322,7 @@ try {
   const updatedRequester = await User.findById(requesterId)
     .select("following")
     .populate("following", "_id username profilePic");
-  io.to(`user:${requesterId}`).emit("followingList", {
+  await emitListPerViewer(io, `user:${requesterId}`, "followingList", "following", {
     userId: requesterId,
     following: updatedRequester.following,
   });
@@ -538,7 +562,7 @@ try {
   const updatedTarget = await User.findById(targetUserId)
     .select("followers")
     .populate("followers", "_id username profilePic");
-  io.to(`user:${targetUserId}`).emit("followersList", {
+  await emitListPerViewer(io, `user:${targetUserId}`, "followersList", "followers", {
     userId: targetUserId.toString(),
     followers: updatedTarget.followers,
   });
@@ -546,7 +570,7 @@ try {
   const updatedCurrent = await User.findById(currentUserId)
     .select("following")
     .populate("following", "_id username profilePic");
-  io.to(`user:${currentUserId}`).emit("followingList", {
+  await emitListPerViewer(io, `user:${currentUserId}`, "followingList", "following", {
     userId: currentUserId.toString(),
     following: updatedCurrent.following,
   });
@@ -627,7 +651,7 @@ try {
   const updatedCurrent = await User.findById(currentUserId)
     .select("followers")
     .populate("followers", "_id username profilePic");
-  io.to(`user:${currentUserId}`).emit("followersList", {
+  await emitListPerViewer(io, `user:${currentUserId}`, "followersList", "followers", {
     userId: currentUserId.toString(),
     followers: updatedCurrent.followers,
   });
@@ -635,7 +659,7 @@ try {
   const updatedFollower = await User.findById(followerId)
     .select("following")
     .populate("following", "_id username profilePic");
-  io.to(`user:${followerId}`).emit("followingList", {
+  await emitListPerViewer(io, `user:${followerId}`, "followingList", "following", {
     userId: followerId.toString(),
     following: updatedFollower.following,
   });

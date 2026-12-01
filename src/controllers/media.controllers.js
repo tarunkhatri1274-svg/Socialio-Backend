@@ -5,6 +5,7 @@ import { MAX_POST_IMAGE_BYTES, MAX_POST_VIDEO_BYTES, deleteFileByUrl, deleteFile
 import { getIO, onlineUsers } from "../config/sockets.js";
 import { createNotification } from "./notification.helper.js";
 import { getBlockedIdSets, isBlockedEitherWay } from "../utils/blockHelper.js";
+import { canViewPost, canViewProfilePosts } from "../utils/postAccess.js";
 
 // ── Can `viewerId` see this post, given it's a collaboration and the
 // viewer is looking at it via COLLABORATOR B's profile (not the
@@ -371,6 +372,7 @@ export const TextPost = async (req, res) => {
       success: true,
       post,
     });
+    getIO().to(`user:${req.user._id}`).emit("newPost", { post });
 
   } catch (error) {
 
@@ -396,9 +398,25 @@ export const getPosts = async (req, res) => {
       (page - 1) * limit;
 
     // 🚫 Strict block: hide posts by anyone blocked either way
-    const { hidden } = await getBlockedIdSets(req.user._id || req.user.id);
+    const viewerId = req.user._id || req.user.id;
+    const { hidden } = await getBlockedIdSets(viewerId);
 
-    const posts = await Post.find({ author: { $nin: hidden } })
+    // 🔒 Private accounts and "hidden from non-followers" posts. Filtered in
+    // the query (not afterwards) so every page still returns `limit` posts.
+    const [privateIds, followingIds] = await Promise.all([
+      User.find({ isPrivate: true }).distinct("_id"),
+      User.find({ followers: viewerId }).distinct("_id"),
+    ]);
+
+    const posts = await Post.find({
+      author: { $nin: hidden },
+      $or: [
+        { author: viewerId },
+        { author: { $in: followingIds } },
+        { collaborators: { $elemMatch: { user: viewerId, status: "accepted" } } },
+        { author: { $nin: privateIds }, isHiddenFromNonFollowers: { $ne: true } },
+      ],
+    })
 
       .populate(
         "author",
@@ -558,6 +576,7 @@ export const AddTextPost = async (
       success: true,
       post,
     });
+    getIO().to(`user:${req.user._id}`).emit("newPost", { post });
 
   } catch (error) {
 
@@ -648,6 +667,11 @@ export const getUserPosts = async (req, res) => {
       return res.json({ success: true, posts: [] });
     }
 
+    // 🔒 Private profile: only the owner and followers get its posts
+    if (!(await canViewProfilePosts(targetId, viewerId))) {
+      return res.json({ success: true, posts: [] });
+    }
+
     const [ownPosts, collabPosts] = await Promise.all([
       Post.find({ author: targetId })
         .populate("author", "username profilePic isPrivate")
@@ -689,7 +713,16 @@ export const getUserPosts = async (req, res) => {
       (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
     );
 
-    res.json({ success: true, posts: merged });
+    // 🔒 Per-post rules (hidden from non-followers, private collab author)
+    const allowed = await Promise.all(merged.map((p) => canViewPost(p, viewerId)));
+    const visible = merged
+      .filter((_, i) => allowed[i])
+      .map((p) => ({
+        ...p,
+        isNotInterested: (p.notInterested || []).some((id) => String(id) === String(viewerId)),
+      }));
+
+    res.json({ success: true, posts: visible });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -1142,32 +1175,17 @@ export const getPostById = async (req, res) => {
       return res.status(404).json({ success: false, message: "Post not found" });
     }
 
-    const isOwner = authorId === viewerId.toString();
-
-    const isAcceptedCollaborator = (post.collaborators || []).some(
-      (c) => c.status === "accepted" && (c.user?._id ?? c.user)?.toString() === viewerId.toString()
-    );
-
-    if (!isOwner && !isAcceptedCollaborator && post.author?.isPrivate) {
-      const isFollower = (post.author.followers || []).some(
-        (f) => (f?._id ?? f)?.toString() === viewerId.toString()
-      );
-      if (!isFollower) {
-        return res.status(404).json({ success: false, message: "Post not found" });
-      }
-    }
-
-    if (!isOwner && authorId !== viewerId.toString()) {
-      const allowed = await canViewCollabPost(post, viewerId, authorId);
-      if (!allowed && !isAcceptedCollaborator) {
-        return res.status(404).json({ success: false, message: "Post not found" });
-      }
+    // 🔒 Private account / hidden from non-followers
+    if (!(await canViewPost(post, viewerId))) {
+      return res.status(404).json({ success: false, message: "Post not found" });
     }
 
     const postObj = post.toObject();
     postObj.isNotInterested = post.notInterested?.some(
       (uid) => uid.toString() === viewerId.toString()
     );
+
+    delete postObj.author?.followers; // only needed for checks, don't send it
 
     res.status(200).json({ success: true, post: postObj });
   } catch (error) {

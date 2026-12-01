@@ -13,7 +13,6 @@ import generateToken from "../utils/generateToken.js";
 import { OAuth2Client } from "google-auth-library";
 import { sendOtpEmail, generateOtp } from "../utils/sendemail.js";
 import { getIO, onlineUsers } from "../config/sockets.js";
-import { canViewCollabPost } from "./media.controllers.js";
 import { deleteFileByUrl } from "../config/gridfs.js";
 import { sweepOrphanFiles } from "../utils/sweepOrphans.js";
 import jwt from "jsonwebtoken";
@@ -747,74 +746,6 @@ export const getUserById = async (req, res) => {
   }
 };
 
-export const getPostsByUserId = async (req, res) => {
-  try {
-    const { userId } = req.params;
-    const viewerId = req.user._id;
-    // 🚫 Strict block: no posts across a block, in either direction
-    if (viewerId.toString() !== userId.toString() && (await isBlockedEitherWay(viewerId, userId)))
-      return res.json({ success: true, posts: [] });
-    const [ownPosts, collabPosts] = await Promise.all([
-      Post.find({ author: userId })
-        .populate("author", "username profilePic")
-        .populate("comments.user", "username profilePic")
-        .populate("comments.replies.user", "username profilePic")
-        .populate("collaborators.user", "username profilePic")
-        .sort({ createdAt: -1 }),
-      Post.find({
-        author: { $ne: userId },
-        collaborators: { $elemMatch: { user: userId, status: "accepted" } },
-      })
-        .populate("author", "username profilePic isPrivate followers")
-        .populate("comments.user", "username profilePic")
-        .populate("comments.replies.user", "username profilePic")
-        .populate("collaborators.user", "username profilePic")
-        .sort({ createdAt: -1 }),
-    ]);
-    const visibleCollabPosts = [];
-    for (const post of collabPosts) {
-      const allowed = await canViewCollabPost(post, viewerId, userId);
-      if (allowed) visibleCollabPosts.push(post);
-    }
-    const merged = [...ownPosts, ...visibleCollabPosts].sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-    );
-    const postsWithStatus = merged.map((post) => ({
-      ...post.toObject(),
-      isNotInterested: post.notInterested?.some((id) => id.toString() === viewerId.toString()),
-      isCollab: post.author._id.toString() !== userId.toString(),
-    }));
-    res.json({ success: true, posts: postsWithStatus });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-// ── GET SINGLE POST BY ID ─────────────────────────────────────────────────
-// Used by the feed cards (Home/Explore/ExploreReels) to refresh a single
-// post's collaborators (and other fields) on mount without refetching the
-// whole feed. Populates the same fields the feed list queries do.
-export const getPostById = async (req, res) => {
-  try {
-    const { postId } = req.params;
-    const post = await Post.findById(postId)
-      .populate("author", "username profilePic isPrivate")
-      .populate("comments.user", "username profilePic")
-      .populate("comments.replies.user", "username profilePic")
-      .populate("collaborators.user", "username profilePic");
-
-    if (!post) return res.status(404).json({ success: false, message: "Post not found" });
-
-    // 🚫 Strict block
-    const postAuthorId = post.author?._id?.toString();
-    if (postAuthorId && postAuthorId !== req.user.id.toString() &&
-        (await isBlockedEitherWay(req.user.id, postAuthorId)))
-      return res.status(404).json({ success: false, message: "Post not found" });
-
-    res.status(200).json({ success: true, post });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
 export const followUser = async (req, res) => {
   try {
     const currentUserId = req.user.id;

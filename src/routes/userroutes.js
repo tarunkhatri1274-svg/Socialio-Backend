@@ -3,9 +3,9 @@ import rateLimit from "express-rate-limit";
 import {sendOtp, verifyOtp, registerUser,
   loginUser,forgotPassword, resetPassword, getUserProfile,
    updateProfile, deleteAccount,changePassword,searchUsers,
-   getUserById,getPostsByUserId,unfollowUser,followUser,
+   getUserById,unfollowUser,followUser,
   blockUser,unblockUser,getBlockedUsers,getPublicReels,resendOtp,
-  googleLogin,googleSignup,logoutUser,getPostById,refreshAccessToken,
+  googleLogin,googleSignup,logoutUser,refreshAccessToken,
   updateDeviceToken,
   getRecentSearches, addRecentSearch, removeRecentSearch, clearRecentSearches
 } from "../controllers/usercontroller.js";
@@ -63,10 +63,6 @@ UserRouter.delete("/recent-searches/:id", protect, removeRecentSearch);
 
 // Get user by ID (for profile viewing)
 UserRouter.get("/user/:userId", protect, getUserById);
-// Get posts by user ID
-UserRouter.get("/get-posts/:userId", protect, getPostsByUserId);
-// Get post by ID
-UserRouter.get("/get-post/:postId", protect, getPostById);
 // Block user
 UserRouter.post("/block/:id", protect, blockUser);
 // Unblock user
