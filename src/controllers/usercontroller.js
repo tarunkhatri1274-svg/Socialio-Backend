@@ -71,7 +71,7 @@ export const sendOtp = async (req, res) => {
       { email, otp: hashedOtp, otpExpires: Date.now() + 5 * 60 * 1000, otpLastSentAt: Date.now(), otpAttempts: 0 },
       { upsert: true, new: true }
     );
-    await sendOtpEmail(email, otp);
+        await sendOtpEmail(email, otp, "register");
     res.json({ message: "OTP sent" });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -239,7 +239,7 @@ export const forgotPassword = async (req, res) => {
     user.resetTokenHash = undefined;
     user.resetTokenExpires = undefined;
     await user.save();
-    await sendOtpEmail(email, otp);
+    await sendOtpEmail(email, otp, "forgot");
     res.status(200).json({ message: "If that email is registered, an OTP has been sent" });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -985,7 +985,7 @@ export const resendOtp = async (req, res) => {
     user.otpAttempts = 0;
     await user.save();
 
-    await sendOtpEmail(email, otp);
+    await sendOtpEmail(email, otp, user.username ? "forgot" : "register");
     res.status(200).json({ message: "OTP resent successfully" });
   } catch (error) {
     res.status(500).json({ message: error.message });
