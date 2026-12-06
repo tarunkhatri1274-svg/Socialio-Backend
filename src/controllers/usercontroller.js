@@ -1121,6 +1121,7 @@ export const logoutUser = async (req, res) => {
         const socketId = onlineUsers.get(userId);
         if (socketId) {
           io.to(socketId).emit("forceLogout");
+          io.sockets.sockets.get(socketId)?.leave(`user:${userId}`);
           onlineUsers.delete(userId);
         }
       } catch {}
