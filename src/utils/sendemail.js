@@ -49,3 +49,11 @@ export const sendOtpEmail = async (email, otp, purpose = "register") => {
     throw err;
   }
 };
+
+export const generateOtp = () => {
+  return otpGenerator.generate(6, {
+    upperCaseAlphabets: false,
+    lowerCaseAlphabets: false,
+    specialChars: false,
+  });
+};
