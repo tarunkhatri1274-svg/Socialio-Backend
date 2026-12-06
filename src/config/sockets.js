@@ -205,10 +205,21 @@ io = new Server(httpServer, {
     // ── REGISTER ───────────────────────────────────────────────────────────
     socket.on("register", (userId) => {
       if (userId) {
-        socket.userId = userId.toString();
-        socket.data.userId = userId.toString();
-        socket.join(`user:${userId}`);
-        onlineUsers.set(userId.toString(), socket.id);
+        const newId = userId.toString();
+
+        // If this socket was registered as a different account before,
+        // forget that account so its notifications stop reaching this phone.
+        if (socket.userId && socket.userId !== newId) {
+          socket.leave(`user:${socket.userId}`);
+          if (onlineUsers.get(socket.userId) === socket.id) {
+            onlineUsers.delete(socket.userId);
+          }
+        }
+
+        socket.userId = newId;
+        socket.data.userId = newId;
+        socket.join(`user:${newId}`);
+        onlineUsers.set(newId, socket.id);
         io.emit("onlineUsers", Array.from(onlineUsers.keys()));
       }
     });
