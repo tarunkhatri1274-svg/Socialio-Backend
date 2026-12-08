@@ -181,7 +181,9 @@ const presenceLeave = (room, roomId, viewerId) => {
 
 export const initSocket = (httpServer) => {
 const allowedOrigins = [
-process.env.FRONTEND_URL
+  process.env.FRONTEND_URL,
+  "https://www.socialio.online",
+  "https://socialio.online",
 ];
 
 io = new Server(httpServer, {

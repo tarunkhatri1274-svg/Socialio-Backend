@@ -43,7 +43,9 @@ connectDB().then(async () => {
 
 // ================= MIDDLEWARE =================
 const allowedOrigins = [
-  process.env.FRONTEND_URL
+  process.env.FRONTEND_URL,
+  "https://www.socialio.online",
+  "https://socialio.online",
 ];
 
 app.use(
