@@ -12,6 +12,7 @@ import apiRouter, { publicRouter } from "./src/routes/routes.js"; // ← every r
 import { startMediaExpiryJob } from "./src/jobs/expire.media.js";
 import { startStoryExpiryJob } from "./src/jobs/expire.story.js";
 import { startNotificationExpiryJob } from "./src/jobs/expire.notification.js";
+import { startUserCleanup } from "./src/utils/purgeUser.js";
 const PORT=process.env.PORT
 const app        = express();
 app.set("trust proxy", 1);
@@ -39,6 +40,9 @@ connectDB().then(async () => {
 
   // ── Start the hourly notification/activity purge job (7d) ─────────────
   startNotificationExpiryJob();
+
+  // ── Cascade-delete data of users removed from MongoDB (Compass/Atlas) ──
+  startUserCleanup(); // ← ADD THIS
 });
 
 // ================= MIDDLEWARE =================
