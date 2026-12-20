@@ -39,13 +39,14 @@ import NotificationSettingsRoutes from "./notificationSettings.routes.js";
 import MuteRoutes from "./mute.routes.js";
 // Public files
 import FileRoutes from "./file.routes.js";
-
+import PublicPostsRoutes from "./public.routes.js";
 // ═════════════════════════════════════════════════════════════════════════════
 // API ROUTES  →  mounted at /api
 // ═════════════════════════════════════════════════════════════════════════════
 const apiRouter = express.Router();
 
 // ── Accounts, follows, posts, private accounts (/api/auth/...) ──
+apiRouter.use("/auth", PublicPostsRoutes);
 apiRouter.use("/auth", UserRoutes);
 apiRouter.use("/auth", FollowListRoutes);
 apiRouter.use("/auth", MediaRoutes);
