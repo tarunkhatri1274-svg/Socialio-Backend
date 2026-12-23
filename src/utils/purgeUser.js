@@ -24,7 +24,7 @@ import NotificationSettings from "../models/notificationsettings/notification.se
 import { getIO, onlineUsers } from "../config/sockets.js";
 import { deleteFileByUrl } from "../config/gridfs.js";
 import { sweepOrphanFiles } from "./sweepOrphans.js";
-
+import PostView from "../models/post/postView.model.js";
 const delFile = async (url) => { if (url) await deleteFileByUrl(url); };
 const delWallpaper = async (wp) => {
   if (wp?.type === "image" && wp.value) await deleteFileByUrl(wp.value);
@@ -60,6 +60,18 @@ export const purgeUserData = async (rawUserId, user = null) => {
     for (const media of post.media || []) await delFile(media?.url);
   }
   await Post.deleteMany({ author: userId });
+
+  // views on their own (now deleted) posts
+  await PostView.deleteMany({ post: { $in: posts.map((p) => p._id) } });
+
+  // views they gave on other people's posts: lower the counter, then remove
+  const viewedIds = await PostView.find({ user: userId }).distinct("post");
+  await Post.updateMany(
+    { _id: { $in: viewedIds }, viewsCount: { $gt: 0 } },
+    { $inc: { viewsCount: -1 } },
+    { timestamps: false }
+  );
+  await PostView.deleteMany({ user: userId });
 
   await Post.updateMany(
     { "collaborators.user": userId },
@@ -271,6 +283,7 @@ export const purgeOrphanedUsers = async () => {
       NotificationSettings.distinct("user"),
       User.distinct("followers"),
       User.distinct("following"),
+      PostView.distinct("user"),
     ]);
 
     const candidates = new Set();

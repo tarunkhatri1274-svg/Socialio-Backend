@@ -17,7 +17,7 @@ export const sweepOrphanFiles = async ({ apply = true } = {}) => {
     const referenced = new Set();
     const collections = await db.listCollections().toArray();
     for (const { name } of collections) {
-      if (name.startsWith("uploads.") || name.startsWith("system.")) continue;
+      if (name.startsWith("uploads.") || name.startsWith("system.") || name === "postviews") continue;
       for await (const doc of db.collection(name).find({})) {
         for (const m of JSON.stringify(doc).matchAll(ID_RE)) {
           referenced.add(m[1].toLowerCase());

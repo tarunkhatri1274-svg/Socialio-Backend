@@ -1,7 +1,7 @@
 import Post from "../models/post/post.model.js";
 import { getIO } from "../config/sockets.js";
 import { isPostBlockedFor } from "../utils/blockHelper.js";
-
+import PostView from "../models/post/postView.model.js";
 // Everything except the heavy fields; isPostBlockedFor still gets what it needs.
 const LIGHT_POST = "-comments -likeReactions -shares";
 
@@ -22,10 +22,26 @@ export const addView = async (req, res) => {
     if (String(post.author) === String(userId)) {
       return res.status(200).json({ message: "Owner view not counted", totalViews: post.viewsCount || 0 });
     }
+    let isNew = false;
+    try {
+      const result = await PostView.updateOne(
+        { post: post._id, user: userId },
+        { $setOnInsert: { post: post._id, user: userId } },
+        { upsert: true }
+      );
+      isNew = result.upsertedCount === 1;
+    } catch (e) {
+      if (e.code !== 11000) throw e; // 11000 = two requests at the same moment
+    }
+
+    if (!isNew) {
+      return res.status(200).json({ message: "Already viewed", totalViews: post.viewsCount || 0 });
+    }
+
     const updated = await Post.findByIdAndUpdate(
       postId,
       { $inc: { viewsCount: 1 } },
-      { new: true, select: "viewsCount" }
+      { new: true, select: "viewsCount", timestamps: false }
     ).lean();
 
     const totalViews = updated?.viewsCount ?? 0;
