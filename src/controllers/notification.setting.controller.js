@@ -15,6 +15,7 @@ export const getNotificationSettings = async (req, res) => {
 
 export const updateNotificationSettings = async (req, res) => {
   try {
+    req.body = req.body || {};
     const userId = req.user._id;
     const allowedKeys = ["message", "post", "reel", "story", "text"];
 

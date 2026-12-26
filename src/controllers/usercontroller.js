@@ -804,7 +804,7 @@ const verifyGoogleToken = async (idToken) => {
 // ── SIGNUP via Google ──────────────────────────────────────────────────
 export const googleSignup = async (req, res) => {
   try {
-    const { idToken } = req.body;
+    const { idToken } = req.body || {};
     if (!idToken) return res.status(400).json({ message: "idToken is required" });
 
     const payload = await verifyGoogleToken(idToken);
@@ -858,7 +858,7 @@ user = await User.findOneAndUpdate(
 // ── LOGIN via Google ──────────────────────────────────────────────────
 export const googleLogin = async (req, res) => {
   try {
-    const { idToken } = req.body;
+    const { idToken } = req.body || {};
     if (!idToken) return res.status(400).json({ message: "idToken is required" });
 
     const payload = await verifyGoogleToken(idToken);

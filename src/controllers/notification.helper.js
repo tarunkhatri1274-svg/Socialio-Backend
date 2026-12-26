@@ -19,6 +19,7 @@ const TYPE_TO_SETTING_KEY = {
   memory_reply: "post",
   memory_like_comment: "post",
   memory_like_reply: "post",
+ story_mention: "story",
 };
 
 const POSTTYPE_TO_SETTING_KEY = {
