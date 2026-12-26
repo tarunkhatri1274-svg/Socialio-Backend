@@ -18,7 +18,20 @@ import { getBlockedIdSets, isBlockedEitherWay } from '../utils/blockHelper.js';
 // Helper: build a stable chatId from two user ids
 // ─────────────────────────────────────────────────────────────────────────
 const buildChatId = (a, b) => [a.toString(), b.toString()].sort().join('_');
-
+const DM_RE = /^([a-f0-9]{24})_([a-f0-9]{24})$/i;
+const isMyDM = (chatId, userId) => {
+  const m = DM_RE.exec(chatId || "");
+  return !!m && (m[1] === userId.toString() || m[2] === userId.toString());
+};
+const isOthersDM = (chatId, userId) =>
+  DM_RE.test(chatId || "") && !isMyDM(chatId, userId);
+const canAccess = async (chatId, userId) =>
+  DM_RE.test(chatId || "")
+    ? isMyDM(chatId, userId)
+    : !!(await Group.findOne({
+        chatId,
+        members: { $elemMatch: { user: userId, status: "accepted" } },
+      }));
 // ── Media auto-expiry window ────────────────────────────────────────────
 // Changed from 7 days -> 3 days. Keep this in sync with MEDIA_RETENTION_MS
 // in jobs/expire.media.js (that constant is only a fallback for messages
@@ -99,8 +112,15 @@ export const touchConversation = async (convo, { text, forUserId }) => {
 // ── Create a new message ───────────────────────────────────────────────────
 export const createMessage = async (req, res) => {
   try {
-    const { chatId, text, media, to, replyTo, isSystem, sharedPost, isEphemeral } = req.body;
+    const { chatId, text, media, to, replyTo, sharedPost, isEphemeral } = req.body;
+    const isSystem = false;
     const senderId = req.user._id;
+    if (!to || chatId !== buildChatId(senderId, to)) {
+    return res.status(400).json({ message: "Invalid chat" });
+    }
+    if (replyTo && !(await Message.exists({ _id: replyTo, chatId }))) {
+    return res.status(400).json({ message: "Invalid reply" });
+   }
     if (to && to.toString() === senderId.toString()) {
       return res.status(400).json({ message: "Cannot message yourself" });
     }
@@ -195,7 +215,9 @@ export const getMessages = async (req, res) => {
   try {
     const { chatId } = req.params;
     const userId = req.user._id;
-
+    if (!isMyDM(chatId, userId)) {
+    return res.status(403).json({ message: "Not allowed" });
+   }
     // 🚫 Strict block: a blocked 1:1 chat returns nothing
     const dm = /^([a-f0-9]{24})_([a-f0-9]{24})$/i.exec(chatId);
     if (dm) {
@@ -246,9 +268,11 @@ export const clearChat = async (req, res) => {
     const { chatId } = req.params;
     const { to, onlyForMe } = req.body;
     const userId = req.user._id;
-
- if (onlyForMe) {
-  await Message.updateMany(
+    if (!isMyDM(chatId, userId)) {
+   return res.status(403).json({ message: "Not allowed" });
+   }
+   if (onlyForMe) {
+   await Message.updateMany(
     { chatId, deletedFor: { $nin: [userId] } },
     { $addToSet: { deletedFor: userId } }
   );
@@ -300,7 +324,9 @@ export const toggleLikeMessage = async (req, res) => {
 
     const message = await Message.findById(messageId);
     if (!message) return res.status(404).json({ message: "Message not found" });
-
+   if (!(await canAccess(message.chatId, userId))) {
+    return res.status(403).json({ message: "Not allowed" });
+   }
     const alreadyLiked = message.likes?.includes(userId);
     if (alreadyLiked) {
       message.likes = message.likes.filter((id) => id.toString() !== userId.toString());
@@ -386,7 +412,9 @@ export const deleteMessage = async (req, res) => {
 
     const message = await Message.findById(messageId);
     if (!message) return res.status(404).json({ message: "Message not found" });
-
+   if (!(await canAccess(message.chatId, userId))) {
+   return res.status(403).json({ message: "Not allowed" });
+   }
     const isOwner = message.user?.toString() === userId.toString();
 
     // ── Delete for everyone — only the sender can do this ────────────────
@@ -520,7 +548,12 @@ export const forwardMessage = async (req, res) => {
 
     const message = await Message.findById(messageId);
     if (!message) return res.status(404).json({ message: "Message not found" });
-
+    if (!(await canAccess(message.chatId, userId))) {
+    return res.status(403).json({ message: "Not allowed" });
+   }
+   if (!to || toChatId !== buildChatId(userId, to)) {
+   return res.status(400).json({ message: "Invalid chat" });
+   }
     // 🚫 Strict block
     if (to && (await isBlockedEitherWay(userId, to))) {
       return res.status(403).json({ message: "You can't send messages to this user" });
@@ -653,7 +686,7 @@ export const searchAllUsers = async (req, res) => {
 
     const results = await User.find({
       _id: idFilter,
-      username: { $regex: query, $options: 'i' },
+      username: { $regex: query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: 'i' },
     })
       .select('_id username profilePic isPrivate bio')
       .limit(25)

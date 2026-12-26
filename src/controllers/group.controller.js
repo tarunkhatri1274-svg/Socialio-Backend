@@ -408,7 +408,9 @@ export const removeGroupMember = async (req, res) => {
     if (!group.isAcceptedMember(userId)) {
       return res.status(403).json({ success: false, message: "You're not a member of this group" });
     }
-
+    if (!group.isAdmin(userId)) {
+    return res.status(403).json({ success: false, message: "Only admins can remove members" });
+    }
     const member = group.members.find(
       (m) => m.user.toString() === memberId && m.status === "accepted"
     );
@@ -530,6 +532,11 @@ export const getGroupDetails = async (req, res) => {
       "username profilePic isPrivate"
     );
     if (!group) return res.status(404).json({ success: false, message: "Group not found" });
+    const me = req.user._id.toString();
+    const allowed = group.members.some(
+     (m) => m.user?._id?.toString() === me && m.status !== "declined"
+     );
+     if (!allowed) return res.status(403).json({ success: false, message: "Not allowed" });
     res.status(200).json({ success: true, group });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -547,7 +554,9 @@ export const sendGroupMessage = async (req, res) => {
     if (!group.isAcceptedMember(senderId)) {
       return res.status(403).json({ success: false, message: "You're not a member of this group" });
     }
-
+    if (replyTo && !(await Message.exists({ _id: replyTo, chatId }))) {
+   return res.status(400).json({ success: false, message: "Invalid reply" });
+    }
     const newMessage = await Message.create({
       chatId,
       group: group._id,
@@ -655,7 +664,7 @@ export const editGroupMessage = async (req, res) => {
     const message = await Message.findById(messageId);
     if (!message) return res.status(404).json({ success: false, message: "Message not found" });
 
-    const group = await Group.findOne({ chatId: chatId || message.chatId });
+    const group = await Group.findOne({ chatId: message.chatId });
     if (!group) return res.status(404).json({ success: false, message: "Group not found" });
     if (!group.isAcceptedMember(userId)) {
       return res.status(403).json({ success: false, message: "You're not a member of this group" });
@@ -695,7 +704,7 @@ export const toggleLikeGroupMessage = async (req, res) => {
     const message = await Message.findById(messageId);
     if (!message) return res.status(404).json({ success: false, message: "Message not found" });
 
-    const group = await Group.findOne({ chatId: chatId || message.chatId });
+    const group = await Group.findOne({ chatId: message.chatId });
     if (!group) return res.status(404).json({ success: false, message: "Group not found" });
     if (!group.isAcceptedMember(userId)) {
       return res.status(403).json({ success: false, message: "You're not a member of this group" });
@@ -738,7 +747,11 @@ export const forwardMessageToGroup = async (req, res) => {
 
     const original = await Message.findById(messageId);
     if (!original) return res.status(404).json({ success: false, message: "Original message not found" });
-
+    const dm = /^([a-f0-9]{24})_([a-f0-9]{24})$/i.exec(original.chatId);
+   const canRead = dm
+    ? dm[1] === userId.toString() || dm[2] === userId.toString()
+   : (await Group.findOne({ chatId: original.chatId }))?.isAcceptedMember(userId);
+   if (!canRead) return res.status(403).json({ success: false, message: "Not allowed" });
     const forwardedMessage = await Message.create({
       chatId,
       group: group._id,
@@ -790,7 +803,7 @@ export const deleteGroupMessage = async (req, res) => {
     const message = await Message.findById(messageId);
     if (!message) return res.status(404).json({ success: false, message: "Message not found" });
 
-    const group = await Group.findOne({ chatId: chatId || message.chatId });
+    const group = await Group.findOne({ chatId: message.chatId });
     if (!group) return res.status(404).json({ success: false, message: "Group not found" });
     if (!group.isAcceptedMember(userId)) {
       return res.status(403).json({ success: false, message: "You're not a member of this group" });
